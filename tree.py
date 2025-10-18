@@ -44,12 +44,13 @@ class DecisionTree:
         Returns:
             float: Entropy of y.
         """
-        if len(y) == 0:
+        n_samples = len(y)
+        if n_samples == 0:
             return 0.0
         _, counts = np.unique(y, return_counts=True)
-        p = counts / counts.sum()
+        p = counts / n_samples
         p = p[p > 0]
-        return -np.sum(p * np.log2(p))
+        return -np.sum(p * np.log2(p)) if p.size > 0 else 0.0
 
     @staticmethod
     def _make_leaf_dict(y):
@@ -146,13 +147,8 @@ class DecisionTree:
             if n_left < self.min_samples_leaf or right_n < self.min_samples_leaf:
                 continue
 
-            left_p = left_counts / n_left
-            lp = left_p[left_p > 0]
-            h_left = -np.sum(lp * np.log2(lp)) if lp.size else 0.0
-
-            right_p = right_counts / right_n
-            rp = right_p[right_p > 0]
-            h_right = -np.sum(rp * np.log2(rp)) if rp.size else 0.0
+            h_left = self._entropy_from_counts(left_counts, n_left)
+            h_right = self._entropy_from_counts(right_counts, right_n)
 
             weighted = (n_left / n_data) * h_left + (right_n / n_data) * h_right
             gain = total_entropy - weighted
@@ -162,6 +158,23 @@ class DecisionTree:
                 best_threshold = 0.5 * (x_sorted[i] + x_sorted[i + 1])
 
         return best_gain, best_threshold
+
+    @staticmethod
+    def _entropy_from_counts(counts, n_samples):
+        """
+        Calculate entropy from pre-computed class counts.
+
+        Args:
+            counts (ndarray): Array of class counts.
+            n_samples (int): Total number of samples.
+
+        Returns:
+            float: Entropy in bits.
+        """
+        if n_samples == 0:
+            return 0.0
+        p = counts[counts > 0] / n_samples
+        return -np.sum(p * np.log2(p))
 
     def _best_split(self, X, y):
         """
