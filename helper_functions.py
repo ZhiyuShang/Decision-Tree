@@ -56,27 +56,32 @@ def accuracy_score(y_true, y_pred):
     return np.mean(y_true == y_pred)
 
 
-def confusion_matrix(y_true, y_pred):
+def confusion_matrix(y_true, y_pred, labels=[1, 2, 3, 4]): # Added fixed labels
     """
-    Compute confusion matrix.
+    Compute confusion matrix using a fixed set of labels (1, 2, 3, 4).
 
     Parameters:
         y_true (ndarray): True labels.
         y_pred (ndarray): Predicted labels.
+        labels (list/ndarray): Fixed unique class labels to ensure matrix size.
 
     Returns:
         tuple:
             - cm (ndarray): Confusion matrix (rows: true, cols: predicted).
-            - labels (ndarray): Unique class labels.
+            - labels (ndarray): Unique class labels used (now fixed).
     """
-    labels = np.unique(np.concatenate([y_true, y_pred]))
+    
     label_to_i = {lab: i for i, lab in enumerate(labels)}
-    cm = np.zeros((len(labels), len(labels)), dtype=int)
+    n_labels = len(labels)
+    cm = np.zeros((n_labels, n_labels), dtype=int)
 
     for t, p in zip(y_true, y_pred):
-        cm[label_to_i[t], label_to_i[p]] += 1
+        # Only count if the label is one of the expected ones (1, 2, 3, 4)
+        if t in label_to_i and p in label_to_i:
+            cm[label_to_i[t], label_to_i[p]] += 1
+        # Ignore samples with unexpected labels for this coursework (shouldn't happen with the provided data)
 
-    return cm, labels
+    return cm, np.array(labels)
     
 
 def k_fold_split(n_samples, n_splits=10, random_state=42):
