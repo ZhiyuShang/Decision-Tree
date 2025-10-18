@@ -2,6 +2,7 @@ import numpy as np
 import helper_functions
 from tree import DecisionTree
 import sys
+import os
 
 # Set high recursion limit for deep trees
 sys.setrecursionlimit(2000)
@@ -94,14 +95,14 @@ def evaluate_cross_validation(X, y, dataset_name, n_splits=10, max_depth=None):
     return avg_accuracy, total_cm, recall, precision, f1
 
 def main():
-    # --- Load Data ---
-    # NOTE: The coursework uses 'WIFI_db/', but your existing code uses 'cw1\wifi_db'.
-    # Ensure this path is correct for your environment.
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    clean_data_path = os.path.join(script_dir, 'wifi_db', 'clean_dataset.txt')
+    noisy_data_path = os.path.join(script_dir, 'wifi_db', 'noisy_dataset.txt')   
     try:
-        data_clean = np.loadtxt("cw1/wifi_db/clean_dataset.txt")
-        data_noisy = np.loadtxt("cw1/wifi_db/noisy_dataset.txt")
+        data_clean = np.loadtxt(clean_data_path)
+        data_noisy = np.loadtxt(noisy_data_path)
     except FileNotFoundError:
-        print("File not found. Please check your data path ('cw1/wifi_db/clean_dataset.txt', etc.)")
+        print(f"File not found. Please check your data path ({clean_data_path})")
         return
 
     X_clean = data_clean[:, :-1]
