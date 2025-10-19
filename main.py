@@ -110,14 +110,30 @@ def main():
     
     X_noisy = data_noisy[:, :-1]
     y_noisy = data_noisy[:, -1].astype(int)
+
+    X_train, X_test, y_train, y_test = helper_functions.train_test_split(X_clean, y_clean)
+    
+    # Train the model
+    tree = DecisionTree(max_depth=13)
+    tree.fit(X_train, y_train)
+    y_pred = tree.predict(X_test)
+    acc = helper_functions.accuracy_score(y_test, y_pred)
+    print(f"Accuracy before pruning: {acc:.4f}")
+
+    pruned_count =tree.prune(X_test, y_test)
+    
+    y_pred = tree.predict(X_test)
+    acc = helper_functions.accuracy_score(y_test, y_pred)
+    print(f"Accuracy after pruning: {acc:.4f}, Pruned {pruned_count} nodes.")
+    
     
     # --- Step 3 Evaluation ---
     
     # 1. Clean Dataset Evaluation
-    clean_metrics = evaluate_cross_validation(X_clean, y_clean, "Clean Dataset", max_depth=10)
+    # clean_metrics = evaluate_cross_validation(X_clean, y_clean, "Clean Dataset", max_depth=10)
     
-    # 2. Noisy Dataset Evaluation
-    noisy_metrics = evaluate_cross_validation(X_noisy, y_noisy, "Noisy Dataset", max_depth=10)
+    # # # 2. Noisy Dataset Evaluation
+    # noisy_metrics = evaluate_cross_validation(X_noisy, y_noisy, "Noisy Dataset", max_depth=10)
 
 
 if __name__ == "__main__":
