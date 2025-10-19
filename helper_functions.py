@@ -20,26 +20,25 @@ def train_test_split(X, y, test_size=0.2, random_state=42, stratify=True):
 
     if stratify:
         # Stratified split: similar class distribution
-        train_idx, test_idx = [], []
+        train_indices, test_indices = np.array([], dtype=int), np.array([], dtype=int)
 
         for label in np.unique(y):
             label_idx = np.where(y == label)[0] # np.where returns tuple
             rng.shuffle(label_idx)
             split = int(round(len(label_idx) * (1 - test_size)))
-            train_idx.extend(label_idx[:split])
-            test_idx.extend(label_idx[split:])
-        train_idx, test_idx = np.array(train_idx), np.array(test_idx)
-        rng.shuffle(train_idx)
-        rng.shuffle(test_idx)
+            train_indices = np.concatenate((train_indices, label_idx[:split]))
+            test_indices = np.concatenate((test_indices, label_idx[split:]))
+        rng.shuffle(train_indices)
+        rng.shuffle(test_indices)
 
     else:
         # Random split
         idx = np.arange(num_data)
         rng.shuffle(idx)
         split = int(round(num_data * (1 - test_size)))
-        train_idx, test_idx = idx[:split], idx[split:]
+        train_indices, test_indices = idx[:split], idx[split:]
 
-    return X[train_idx], X[test_idx], y[train_idx], y[test_idx]
+    return X[train_indices], X[test_indices], y[train_indices], y[test_indices]
 
 
 def accuracy_score(y_true, y_pred):

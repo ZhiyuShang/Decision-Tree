@@ -44,12 +44,13 @@ class DecisionTree:
         Returns:
             float: Entropy of y.
         """
-        if len(y) == 0:
+        n_samples = len(y)
+        if n_samples == 0:
             return 0.0
         _, counts = np.unique(y, return_counts=True)
-        p = counts / counts.sum()
+        p = counts / n_samples
         p = p[p > 0]
-        return -np.sum(p * np.log2(p))
+        return -np.sum(p * np.log2(p)) if p.size > 0 else 0.0
 
     @staticmethod
     def _make_leaf_dict(y):
@@ -146,13 +147,8 @@ class DecisionTree:
             if n_left < self.min_samples_leaf or right_n < self.min_samples_leaf:
                 continue
 
-            left_p = left_counts / n_left
-            lp = left_p[left_p > 0]
-            h_left = -np.sum(lp * np.log2(lp)) if lp.size else 0.0
-
-            right_p = right_counts / right_n
-            rp = right_p[right_p > 0]
-            h_right = -np.sum(rp * np.log2(rp)) if rp.size else 0.0
+            h_left = self._entropy_from_counts(left_counts, n_left)
+            h_right = self._entropy_from_counts(right_counts, right_n)
 
             weighted = (n_left / n_data) * h_left + (right_n / n_data) * h_right
             gain = total_entropy - weighted
@@ -162,6 +158,23 @@ class DecisionTree:
                 best_threshold = 0.5 * (x_sorted[i] + x_sorted[i + 1])
 
         return best_gain, best_threshold
+
+    @staticmethod
+    def _entropy_from_counts(counts, n_samples):
+        """
+        Calculate entropy from pre-computed class counts.
+
+        Args:
+            counts (ndarray): Array of class counts.
+            n_samples (int): Total number of samples.
+
+        Returns:
+            float: Entropy in bits.
+        """
+        if n_samples == 0:
+            return 0.0
+        p = counts[counts > 0] / n_samples
+        return -np.sum(p * np.log2(p))
 
     def _best_split(self, X, y):
         """
@@ -275,3 +288,85 @@ class DecisionTree:
         """
         X = np.asarray(X)
         return np.array([self._predict_one_dict(self.root, row) for row in X])
+
+    def prune(self, X_val, y_val):
+        """
+        Perform reduced-error post-pruning on the tree using a validation set.
+
+        The tree is pruned by replacing an internal node with a leaf node if the
+        replacement results in an equal or lower error rate on the validation set.
+        This process is repeated until no further improvements can be made.
+
+        Args:
+            X_val (ndarray): Validation feature data.
+            y_val (ndarray): Validation labels.
+        """
+        X_val = np.asarray(X_val)
+        y_val = np.asarray(y_val)
+
+        all_pruned_cnt = 0
+
+        while True:
+            # Repeatedly pass over the tree until no more nodes are pruned
+            pruned_count = self._find_prune_candidates(self.root, X_val, y_val)
+            all_pruned_cnt += pruned_count
+            if pruned_count == 0:
+                break
+        return all_pruned_cnt
+
+    def _find_prune_candidates(self, node, X_val, y_val):
+        """
+        Recursively find and prune nodes, returning the count of pruned nodes.
+
+        A node is a candidate for pruning if it is an internal node and both
+        of its children are leaves.
+        """
+        if node['leaf']:
+            return 0
+
+        # Recursively prune children first (post-order traversal)
+        pruned_count = self._find_prune_candidates(node['left'], X_val, y_val)
+        pruned_count += self._find_prune_candidates(node['right'], X_val, y_val)
+
+        # Check if this node is now a candidate for pruning
+        if node['left']['leaf'] and node['right']['leaf']:
+            # Get validation samples that fall into this node's subtree
+            val_mask = (X_val[:, node['attribute']] <= node['value'])
+            left_val_indices = np.where(val_mask)[0]
+            right_val_indices = np.where(~val_mask)[0]
+
+            # 1. Calculate error BEFORE pruning
+            y_pred_left = np.full_like(y_val[left_val_indices], node['left']['prediction'])
+            y_pred_right = np.full_like(y_val[right_val_indices], node['right']['prediction'])
+            error_before = np.sum(y_val[left_val_indices] != y_pred_left) + \
+                           np.sum(y_val[right_val_indices] != y_pred_right)
+
+            # 2. Calculate error AFTER pruning
+            # Determine the new leaf's prediction based on combined training counts
+            merged_counts = {}
+            for k, v in node['left']['class_counts'].items():
+                merged_counts[k] = merged_counts.get(k, 0) + v
+            for k, v in node['right']['class_counts'].items():
+                merged_counts[k] = merged_counts.get(k, 0) + v
+            
+            if not merged_counts: # No training samples ended up here
+                # This case is unlikely but possible. We can't prune.
+                return pruned_count
+
+            new_prediction = max(merged_counts, key=merged_counts.get)
+            
+            # All validation samples at this node get the new single prediction
+            error_after = np.sum(y_val[left_val_indices] != new_prediction) + \
+                          np.sum(y_val[right_val_indices] != new_prediction)
+
+            # 3. Prune if error is not increased
+            if error_after <= error_before:
+                node['leaf'] = True
+                node['prediction'] = new_prediction
+                node['class_counts'] = merged_counts
+                node['left'] = None
+                node['right'] = None
+                # No need to change attribute/value, they are now ignored
+                pruned_count += 1
+
+        return pruned_count
