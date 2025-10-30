@@ -152,9 +152,7 @@ def main():
     noisy_data_path = os.path.join(script_dir, 'wifi_db', 'noisy_dataset.txt')   
     
     # Fallback paths for file finding based on typical project structure
-    if not os.path.exists(clean_data_path):
-        clean_data_path = os.path.join(os.path.dirname(script_dir), 'wifi_db', 'clean_dataset.txt')
-        noisy_data_path = os.path.join(os.path.dirname(script_dir), 'wifi_db', 'noisy_dataset.txt')
+    os.chdir(script_dir)
 
     try:
         # Load the data
