@@ -6,103 +6,162 @@ import os
 
 # Set high recursion limit for deep trees
 sys.setrecursionlimit(2000)
+# Use a fixed random state for reproducibility across all experiments
+RANDOM_STATE = 42
 
-def evaluate_cross_validation(X, y, dataset_name, n_splits=10, max_depth=None):
+def evaluate_cross_validation(X, y, dataset_name, n_splits=10, max_depth=None, plot=True):
     """
-    Perform K-fold cross-validation and compute average classification metrics.
+    K-fold CV for an unpruned tree; returns accuracy, summed CM, per-class recall/precision/F1, and avg depth.
+    Metrics are computed from the accumulated confusion matrix; labels are inferred from y.
     """
-    print(f"\n--- Starting 10-Fold Cross-Validation on {dataset_name} ---")
-    
-    # Use 42 for reproducibility as used in train_test_split for consistency
-    folds = helper_functions.k_fold_split(len(y), n_splits=n_splits, random_state=42)
-    
-    # Initialize accumulators for metrics
-    total_accuracy = 0.0
-    # The confusion matrix will be accumulated across all folds
-    # Determine the number of classes (must be 4 for this problem, based on Figure 1)
-    num_classes = len(np.unique(y))
-    total_cm = np.zeros((num_classes, num_classes), dtype=int)
-    
-    # --- Cross-Validation Loop ---
+    print(f"\n{'-'*10} Starting {n_splits}-Fold Cross-Validation on {dataset_name} (UN-PRUNED) {'-'*10}")
+
+    # Folds (keep your helper; non-stratified unless your helper supports it)
+    folds = helper_functions.k_fold_split(len(y), n_splits=n_splits, random_state=RANDOM_STATE, y=y)
+
+    # Infer label set once and keep it fixed across folds
+    labels = np.unique(y)
+    n_classes = len(labels)
+    total_cm = np.zeros((n_classes, n_classes), dtype=int)
+    total_depth = 0
+
     for fold_i, (train_idx, test_idx) in enumerate(folds):
         X_train, y_train = X[train_idx], y[train_idx]
-        X_test, y_test = X[test_idx], y[test_idx]
-        
-        # Train the model
+        X_test,  y_test  = X[test_idx],  y[test_idx]
+
         tree = DecisionTree(max_depth=max_depth)
         tree.fit(X_train, y_train)
-        
-        # Evaluate
+
+        total_depth += tree.get_depth()
+
+        # Plots for the first cross_val fold before pruning
+        if plot and fold_i == 0:
+            print("\n[Plotting tree from first fold]")
+            tree.plot_tree(name=f'{dataset_name}_unpruned')
+
         y_pred = tree.predict(X_test)
-        
-        # Accuracy
-        acc = helper_functions.accuracy_score(y_test, y_pred)
-        total_accuracy += acc
-        
-        # Confusion Matrix
-        # Note: confusion_matrix in helper_functions returns labels, but we assume 1, 2, 3, 4 are the classes.
-        # We need a robust CM calculation that handles folds where some classes might be missing in y_pred/y_test.
-        cm_fold, cm_labels = helper_functions.confusion_matrix(y_test, y_pred)
-        
-        # The labels returned by helper_functions.confusion_matrix might not be in the full order (1, 2, 3, 4)
-        # We must ensure the CM has size 4x4. The easiest way is to adjust helper_functions.confusion_matrix
-        # to accept a fixed list of labels (e.g., [1, 2, 3, 4]).
-        # For now, let's assume cm_fold is 4x4 if all classes are present.
-        # This part requires attention: for a 4-class problem, the CM must be 4x4.
-        
-        # TEMPORARY FIX: Assume labels are sorted and complete, and force 4x4 shape if needed
-        if cm_fold.shape == (num_classes, num_classes):
-             total_cm += cm_fold
-        else:
-             print(f"Warning: Fold {fold_i} CM shape mismatch. Check helper_functions.py for fixed label handling.")
-             # A more robust implementation would map cm_fold results into a fixed 4x4 matrix
-        
-        print(f"Fold {fold_i+1} Accuracy: {acc:.4f}")
 
+        # Use the shared label order for fold CM
+        cm_fold, _ = helper_functions.confusion_matrix(y_test, y_pred, labels=labels)
+        total_cm += cm_fold
 
-    # --- Calculate Average Metrics ---
-    avg_accuracy = total_accuracy / n_splits
-    
-    recall, precision, f1 = helper_functions.recall_precision_f1_scores(total_cm)
+    # --- Compute final metrics from total confusion matrix ---
+    metrics = helper_functions.classification_metrics(total_cm)
+    avg_depth = total_depth / n_splits if n_splits > 0 else 0.0
 
-    # --- Report Results ---
-    print("\n--- Average Metrics (Step 3) ---")
-    print(f"Dataset: {dataset_name}")
-    
-    # Confusion Matrix (Hint: you should get a single 4x4 matrix [cite: 83])
-    print("\n1. Average Confusion Matrix (Sum over all test folds):")
-    # For reporting, you'd typically want to normalize or report the sum, as requested.
-    # The requirement is a single 4x4 matrix[cite: 83], which we've accumulated in total_cm.
-    print(total_cm) 
-    
-    # Accuracy [cite: 84]
-    print(f"\n2. Average Accuracy: {avg_accuracy:.4f}")
-    
-    # Recall and Precision per class [cite: 85]
-    print("\n3. Per-Class Recall and Precision:")
-    for i in range(num_classes):
-        # Assuming classes are 1, 2, 3, 4. CM rows/cols are 0, 1, 2, 3
-        class_label = i + 1
-        print(f"  Class {class_label} (Room {class_label}): Recall={recall[i]:.4f}, Precision={precision[i]:.4f}")
-        
-    # F1-measures [cite: 86]
-    print("\n4. F1-measures:")
-    for i in range(num_classes):
-        class_label = i + 1
-        print(f"  Class {class_label} (Room {class_label}): F1={f1[i]:.4f}")
-        
-    print("------------------------------------------")
-    return avg_accuracy, total_cm, recall, precision, f1
+    # --- Report ---
+    print(f"\n--- RESULTS: {dataset_name} (UN-PRUNED / Step 3) ---")
+    print(f"Average Tree Depth: {avg_depth:.2f}")
+    print("\n1. Confusion Matrix (summed across all folds):")
+    print(metrics['confusion_matrix'])
+    print(f"\n2. Accuracy (from summed CM): {metrics['accuracy']:.4f}")
+    print("\n3. Per-Class Recall, Precision, and F1:")
+    for label, r, p, f in zip(labels,
+                              metrics['recall_per_class'],
+                              metrics['precision_per_class'],
+                              metrics['f1_per_class']):
+        print(f"  Class {label}: Recall={r:.4f}, Precision={p:.4f}, F1={f:.4f}")
+    print(f"{'-'*100}")
+
+    return (
+        metrics['accuracy'],
+        metrics['confusion_matrix'],
+        metrics['recall_per_class'],
+        metrics['precision_per_class'],
+        metrics['f1_per_class'],
+        avg_depth,
+    )
+
+def evaluate_nested_cross_validation(X, y, dataset_name, n_splits=10, max_depth=None, plot=True):
+    """
+    Nested K-fold CV (outer: test; inner: val for pruning) for a PRUNED tree.
+    Computes accuracy, per-class metrics from the summed confusion matrix.
+    """
+    print(f"\n{'-'*10} Starting NESTED {n_splits}-Fold CV on {dataset_name} (PRUNED / Step 4) {'-'*10}")
+
+    # Outer folds
+    outer_folds = helper_functions.k_fold_split(len(y), n_splits=n_splits, random_state=RANDOM_STATE, y=y)
+
+    # Fix label order once
+    labels = np.unique(y)
+    total_cm = np.zeros((len(labels), len(labels)), dtype=int)
+
+    total_pruned_nodes = 0
+    total_depth_before = 0
+    total_depth_after  = 0
+
+    for fold_i, (outer_train_idx, test_idx) in enumerate(outer_folds):
+        # Outer split
+        X_test, y_test = X[test_idx], y[test_idx]
+        X_train_val, y_train_val = X[outer_train_idx], y[outer_train_idx]
+
+        # Inner split (validation for pruning)
+        # IMPORTANT: keep stratify consistent
+        X_train, X_val, y_train, y_val = helper_functions.train_test_split(
+            X_train_val, y_train_val, test_size=0.1, random_state=RANDOM_STATE, stratify=False
+        )
+
+        # Train full tree
+        tree = DecisionTree(max_depth=max_depth)
+        tree.fit(X_train, y_train)
+        total_depth_before += tree.get_depth()
+
+        # Prune on validation
+        pruned_count = tree.prune(X_val, y_val)
+        total_pruned_nodes += pruned_count
+        total_depth_after += tree.get_depth()
+
+        # Plot after pruning (only for first fold)
+        if plot and fold_i == 0:
+            print("\n[Plotting tree after pruning]")
+            tree.plot_tree(name=f'{dataset_name}_pruned')
+
+        # Evaluate on outer test
+        y_pred = tree.predict(X_test)
+        cm_fold, _ = helper_functions.confusion_matrix(y_test, y_pred, labels=labels)
+        total_cm += cm_fold
+
+    # Metrics from summed CM
+    metrics = helper_functions.classification_metrics(total_cm)
+    avg_accuracy    = metrics['accuracy']
+    recall          = metrics['recall_per_class']
+    precision       = metrics['precision_per_class']
+    f1              = metrics['f1_per_class']
+    avg_pruned_nodes = total_pruned_nodes / n_splits if n_splits > 0 else 0.0
+    avg_depth_before = total_depth_before / n_splits if n_splits > 0 else 0.0
+    avg_depth_after  = total_depth_after  / n_splits if n_splits > 0 else 0.0
+
+    # Report
+    print(f"\n--- RESULTS: {dataset_name} (PRUNED / Step 4) ---")
+    print(f"Average Nodes Pruned: {avg_pruned_nodes:.2f}")
+    print(f"Average Tree Depth (Before): {avg_depth_before:.2f}")
+    print(f"Average Tree Depth (After):  {avg_depth_after:.2f}")
+    print("\n1. Confusion Matrix (summed over outer test folds):")
+    print(metrics['confusion_matrix'])
+    print(f"\n2. Accuracy (from summed CM): {avg_accuracy:.4f}")
+    print("\n3. Per-Class Recall, Precision, F1:")
+    for lbl, r, p, f in zip(labels, recall, precision, f1):
+        print(f"  Class {lbl}: Recall={r:.4f}, Precision={p:.4f}, F1={f:.4f}")
+    print(f"{'-'*100}")
+
 
 def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
+    # Assuming 'wifi_db' is in the current working directory or relative to the script
     clean_data_path = os.path.join(script_dir, 'wifi_db', 'clean_dataset.txt')
     noisy_data_path = os.path.join(script_dir, 'wifi_db', 'noisy_dataset.txt')   
+    
+    # Fallback paths for file finding based on typical project structure
+    if not os.path.exists(clean_data_path):
+        clean_data_path = os.path.join(os.path.dirname(script_dir), 'wifi_db', 'clean_dataset.txt')
+        noisy_data_path = os.path.join(os.path.dirname(script_dir), 'wifi_db', 'noisy_dataset.txt')
+
     try:
+        # Load the data
         data_clean = np.loadtxt(clean_data_path)
         data_noisy = np.loadtxt(noisy_data_path)
     except FileNotFoundError:
-        print(f"File not found. Please check your data path ({clean_data_path})")
+        print(f"Error: Data files not found. Please ensure 'wifi_db' folder is accessible to {os.path.abspath(script_dir)}")
         return
 
     X_clean = data_clean[:, :-1]
@@ -110,30 +169,28 @@ def main():
     
     X_noisy = data_noisy[:, :-1]
     y_noisy = data_noisy[:, -1].astype(int)
+    
+    print("="*66)
+    print("        COMP70050 Decision Tree Coursework Evaluation Script")
+    print("="*66)
 
-    X_train, X_test, y_train, y_test = helper_functions.train_test_split(X_clean, y_clean)
-    
-    # Train the model
-    tree = DecisionTree(max_depth=13)
-    tree.fit(X_train, y_train)
-    y_pred = tree.predict(X_test)
-    acc = helper_functions.accuracy_score(y_test, y_pred)
-    print(f"Accuracy before pruning: {acc:.4f}")
+    print(f"\n{'='*20} STEP 1: TREE VISUALIZATION {'='*20}=")
+    print("\n[Plotting tree on the whole clean set]")
+    tree = DecisionTree()
+    tree.fit(X_clean,y_clean)
+    tree.plot_tree(name=f'tree_clean_full')
 
-    pruned_count =tree.prune(X_test, y_test)
-    
-    y_pred = tree.predict(X_test)
-    acc = helper_functions.accuracy_score(y_test, y_pred)
-    print(f"Accuracy after pruning: {acc:.4f}, Pruned {pruned_count} nodes.")
-    
-    
-    # --- Step 3 Evaluation ---
-    
-    # 1. Clean Dataset Evaluation
-    # clean_metrics = evaluate_cross_validation(X_clean, y_clean, "Clean Dataset", max_depth=10)
-    
-    # # # 2. Noisy Dataset Evaluation
-    # noisy_metrics = evaluate_cross_validation(X_noisy, y_noisy, "Noisy Dataset", max_depth=10)
+    # --- STEP 3: Evaluation of UN-PRUNED Trees (10-fold CV) ---
+    print(f"\n{'='*20} STEP 3: UN-PRUNED TREE EVALUATION {'='*20}")
+    evaluate_cross_validation(X_clean, y_clean, "Clean Dataset")
+    evaluate_cross_validation(X_noisy, y_noisy, "Noisy Dataset")
+
+
+    # --- STEP 4: Evaluation of PRUNED Trees (Nested 10-fold CV) ---
+    print(f"\n{'='*20} STEP 4: PRUNED TREE EVALUATION (Nested CV) {'='*20}=")
+    evaluate_nested_cross_validation(X_clean, y_clean, "Clean Dataset")
+    evaluate_nested_cross_validation(X_noisy, y_noisy, "Noisy Dataset")
+
 
 
 if __name__ == "__main__":
